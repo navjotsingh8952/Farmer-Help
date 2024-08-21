@@ -4,6 +4,7 @@
 #include <HTTPClient.h>
 #include <WiFiClient.h>
 #include <Arduino_JSON.h>
+#include <WiFiClientSecure.h>
 
 #define SSID "ADMIN12345"
 #define PASS "ADMIN12345"
@@ -70,21 +71,21 @@ int thresholdTemperatureValue = -1, thresholdHumidityValue = -1, thresholdMoistu
 void loop() {
   // Retereive values from sensor and put in global variables
   getValuesFromSensor();
-  
+
   // Print the data from variables to Serial
   printOnSerial();
-  
+
   // Print the data from variables to LCD
   printOnLCD();
-  
+
   // Send the sensors data to the IoT Server
   sendToServer();
 
-  
+
   // Fetch the thresholds data from the IoT Server
   getFromServer();
 
-  
+
   // Do the operations if threshold is breached
   operate();
   delay(1000);
@@ -103,11 +104,10 @@ void getValuesFromSensor() {
   // Read pH Sensor
   int phValueRaw = analogRead(PH_PIN);
   float phVoltage = (phValueRaw * 3.3) / 4095.0;  // Convert to voltage
-  phValue = 3.5 * phVoltage;  // Example calculation for pH
+  phValue = 3.5 * phVoltage;                      // Example calculation for pH
 
   // Read PIR Sensor
   motionDetected = digitalRead(PIR_PIN);
-
 }
 void operate() {
   if ((int)temperatureValue >= thresholdTemperatureValue) {
@@ -138,7 +138,7 @@ void operate() {
   }
 
   if ((int)humidityValue >= thresholdHumidityValue) {
-
+    lcd.clear();
 
     lcd.setCursor(0, 0);
     lcd.print("Humidity Threshold");
@@ -158,8 +158,8 @@ void operate() {
     beep(2);
     delay(400);
   }
-  if ((int)moistureValue <= thresholdMoistureValue) {
-
+  if ((int)moistureValue >= thresholdMoistureValue) {
+    lcd.clear();
     lcd.setCursor(0, 0);
     lcd.print("Moisture Threshold");
 
@@ -178,9 +178,23 @@ void operate() {
     beep(2);
     delay(400);
   }
+  if (motionDetected) {
+
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("Motion detected");
+    lcd.setCursor(0, 1);
+    lcd.print("Birds might be");
+    lcd.setCursor(0, 2);
+    lcd.print("moving");
+    lcd.setCursor(0, 3);
+    lcd.print("around");
+    beep(2);
+    delay(400);
+  }
 }
 void printOnLCD() {
-
+  lcd.clear();
   // Display data on LCD
   lcd.setCursor(0, 0);
   lcd.print("Temp: ");
@@ -228,36 +242,38 @@ void printOnSerial() {
 }
 void sendToServer() {
   if (WiFi.status() == WL_CONNECTED) {
-    String url = String("http://codingprojects.help/api/set_values.php?id=27") +
-                 "&field1=" + String(motionDetected) +
-                 "&field2=" + String(temperatureValue) +
-                 "&field4=" + String(humidityValue) +
-                 "&field6=" + String(moistureValue) +
-                 "&field8=" + String(phValue);
-    http.begin(wifiClient, url);
-    int code = http.GET();
-    if ( code == 200) {
-      String payload = http.getString();
+    String url = String("https://codingprojects.help/api/set_values.php?id=27") + "&field1=" + String(int(motionDetected)) + "&field2=" + String(int(temperatureValue)) + "&field4=" + String(int(moistureValue)) + "&field6=" + String(int(humidityValue)) + "&field8=" + String(int(phValue));
+    WiFiClientSecure client;
+    client.setInsecure();  // Skip SSL certificate verification (not recommended for production)
+
+    HTTPClient https;
+    https.begin(client, url);  // Specify the URL and client
+    int code = https.GET();
+    if (code == 200) {
+      String payload = https.getString();
       Serial.println(payload);
-      http.end();
+      https.end();
     } else {
       Serial.println(code);
     }
-    http.end();
+    https.end();
   } else {
     initWiFi();
   }
-
 }
 void getFromServer() {
   if (WiFi.status() == WL_CONNECTED) {
-    String url = "http://codingprojects.help/api/get_values.php?id=27";
-    http.begin(wifiClient, url);
-    int code = http.GET();
+    String url = "https://codingprojects.help/api/get_values.php?id=27";
+    WiFiClientSecure client;
+    client.setInsecure();  // Skip SSL certificate verification (not recommended for production)
 
+
+    HTTPClient https;
+    https.begin(client, url);  // Specify the URL and client
+    int code = https.GET();
     if (code == 200) {
-      String payload = http.getString();
-      http.end(); // Close the connection
+      String payload = https.getString();
+      https.end();  // Close the connection
       // Parse JSON response
       JSONVar jsonObject = JSON.parse(payload);
 
@@ -276,8 +292,8 @@ void getFromServer() {
     } else {
       Serial.print("HTTP GET request failed with code: ");
       Serial.println(code);
+      https.end();  // Close the connection
     }
-
   }
 }
 void updateThreshold(int threshold, String field) {
@@ -301,7 +317,6 @@ void updateThreshold(int threshold, String field) {
       Serial.println(threshold);
       thresholdMoistureValue = threshold;
       printStateChanged("Threshold Moisture", "Changed to " + String(thresholdMoistureValue), false);
-
     }
   }
 }
@@ -326,7 +341,6 @@ void printStateChanged(String msg_2, String msg_3, bool isTemp) {
     lcd.print("C");
   }
   delay(1000);
-
 }
 int getConvertedFieldData(JSONVar jsonObject, String field) {
   // Ensure json_object has the field before copying
